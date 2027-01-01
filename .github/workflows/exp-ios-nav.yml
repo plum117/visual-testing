@@ -22,6 +22,10 @@ jobs:
           - { job: 2, warmup: "60000" }
           - { job: 3, warmup: "0" }
           - { job: 4, warmup: "60000" }
+          - { job: 5, warmup: "0" }
+          - { job: 6, warmup: "60000" }
+          - { job: 7, warmup: "0" }
+          - { job: 8, warmup: "60000" }
     env:
       SIMULATOR_DEVICE_TYPE: iPhone 17 Pro
       DIAG_JOB: ${{ matrix.job }}
