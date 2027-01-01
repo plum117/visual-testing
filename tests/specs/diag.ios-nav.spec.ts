@@ -8,8 +8,10 @@ import { join } from 'node:path'
 
 const rounds = Number(process.env.NAV_ROUNDS ?? '30')
 const job = process.env.DIAG_JOB ?? 'local'
-const settle = process.env.SETTLE ?? 'none'
 const skipLogCapture = process.env.SKIP_LOG_CAPTURE ?? 'false'
+const session = process.env.DIAG_SESSION ?? '1'
+const warmupMs = Number(process.env.WARMUP_MS ?? '0')
+let specStart = 0
 const logDir = join(process.cwd(), 'logs')
 const health = 'http://127.0.0.1:8100/health'
 const target = 'http://guinea-pig.webdriver.io/image-compare.html'
@@ -51,7 +53,7 @@ async function waitForCommit(step: string, base: Record<string, unknown>, isComm
     if (await poll(15000)) {
         return { committedAfterMs: Date.now() - start, slowestCheckMs }
     }
-    const name = `stall-${job}-r${base.round}-${step}`
+    const name = `stall-${job}-s${base.session}-r${base.round}-${step}`
     const stall: Record<string, unknown> = { ...base, step, event: 'stall', at: new Date().toISOString() }
     await Promise.race([browser.saveScreenshot(join(logDir, `${name}-a.png`)), sleep(20000)]).catch((error: unknown) => { stall.screenshotError = String(error) })
     const recovered = await poll(90000)
@@ -64,13 +66,21 @@ async function waitForCommit(step: string, base: Record<string, unknown>, isComm
     return { committedAfterMs: recovered ? Date.now() - start : null, stall: true, recovered, slowestCheckMs }
 }
 
-describe('diag: iOS navigation stall on an overloaded runner', () => {
-    before(() => mkdirSync(logDir, { recursive: true }))
+describe('diag: iOS navigation stall at the start of a Safari session', () => {
+    before(async () => {
+        mkdirSync(logDir, { recursive: true })
+        // The service has already done its start sequence (blob page, tap, back) in its own before hook
+        specStart = Date.now()
+        if (warmupMs > 0) {
+            await browser.pause(warmupMs)
+        }
+        write({ job, session, warmupMs, event: 'session', specStartAt: new Date(specStart).toISOString() })
+    })
 
     for (let round = 1; round <= rounds; round++) {
         it(`round ${round}`, async () => {
-            const base = { job, settle, skipLogCapture, round }
-            const record: Record<string, unknown> = { ...base, startAt: now() }
+            const base = { job, session, warmupMs, skipLogCapture, round }
+            const record: Record<string, unknown> = { ...base, startAt: now(), msSinceSpecStart: Date.now() - specStart }
             await browser.url(health)
             await loadBlobPage()
             await browser.pause(300)

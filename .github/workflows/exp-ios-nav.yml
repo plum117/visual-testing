@@ -11,23 +11,23 @@ permissions:
 
 jobs:
   nav:
-    name: nav stall ${{ matrix.job }} skipLogCapture=${{ matrix.skip }}
+    name: nav stall ${{ matrix.job }} warmup=${{ matrix.warmup }}
     runs-on: macos-26
-    timeout-minutes: 75
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { job: 1, skip: "false" }
-          - { job: 2, skip: "true" }
-          - { job: 3, skip: "false" }
-          - { job: 4, skip: "true" }
+          - { job: 1, warmup: "0" }
+          - { job: 2, warmup: "60000" }
+          - { job: 3, warmup: "0" }
+          - { job: 4, warmup: "60000" }
     env:
       SIMULATOR_DEVICE_TYPE: iPhone 17 Pro
       DIAG_JOB: ${{ matrix.job }}
-      SETTLE: none
-      SKIP_LOG_CAPTURE: ${{ matrix.skip }}
-      NAV_ROUNDS: "40"
+      WARMUP_MS: ${{ matrix.warmup }}
+      SESSIONS: "6"
+      NAV_ROUNDS: "6"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,7 +49,7 @@ jobs:
         run: |
           if [ -f logs/diag-nav.jsonl ]; then
             cat logs/diag-nav.jsonl
-            jq -s -r 'map(select(.event == null)) | "skip=\(.[0].skipLogCapture) rounds=\(length) back-stalls=\(map(select(.back.stall))|length) target-stalls=\(map(select(.target.stall))|length) late>9s=\(map(select((.target.committedAfterMs // 0) > 9000 or (.back.committedAfterMs // 0) > 9000))|length)"' logs/diag-nav.jsonl
+            jq -s -r 'map(select(.event == null)) | "warmup=\(.[0].warmupMs) rounds=\(length) stalls=\(map(select(.back.stall or .target.stall))|length) late>9s=\(map(select((.target.committedAfterMs // 0) > 9000 or (.back.committedAfterMs // 0) > 9000))|length)", (group_by(.round)[] | "  round \(.[0].round): n=\(length) late>9s=\(map(select((.target.committedAfterMs // 0) > 9000 or (.back.committedAfterMs // 0) > 9000))|length)")' logs/diag-nav.jsonl
             cat logs/phases.log
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

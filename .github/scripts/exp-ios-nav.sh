@@ -12,6 +12,11 @@ top -l 0 -s 10 -n 15 -o mem -stats pid,command,cpu,mem,state > logs/top-mem.log 
 TOP_MEM_PID=$!
 ( while true; do date -u +%FT%TZ; vm_stat; sleep 10; done ) > logs/vm_stat.log 2>&1 &
 VMSTAT_PID=$!
+# Who uses and who reads the logs: every diagnosticd, log, xcodebuild and WebDriverAgent process
+# ps, not pgrep: pgrep cannot print the parent PID, the CPU and the memory
+# shellcheck disable=SC2009
+( while true; do date -u +%FT%TZ; ps -axo pid,ppid,%cpu,rss,command | grep -E 'diagnosticd|[ /]log( |$)|xcodebuild|WebDriverAgent' | grep -v grep; sleep 10; done ) > logs/ps.log 2>&1 &
+PS_PID=$!
 RUNTIME=$(xcrun simctl list runtimes --json | jq -r '[.runtimes[] | select(.platform == "iOS" and .isAvailable)] | sort_by(.version | split(".") | map(tonumber)) | last | .identifier')
 IOS_PLATFORM_VERSION=$(xcrun simctl list runtimes --json | jq -r --arg id "$RUNTIME" '.runtimes[] | select(.identifier == $id) | .version')
 IOS_DEVICE_NAME="CI ${SIMULATOR_DEVICE_TYPE}"
@@ -26,11 +31,11 @@ echo "$(date -u +%FT%TZ) WebDriverAgent built" | tee -a logs/phases.log
 appium --port 4723 --log-timestamp > logs/appium.log 2>&1 &
 APPIUM_PID=$!
 cleanup() {
-    kill "$APPIUM_PID" "$TOP_CPU_PID" "$TOP_MEM_PID" "$VMSTAT_PID" 2> /dev/null || true
+    kill "$APPIUM_PID" "$TOP_CPU_PID" "$TOP_MEM_PID" "$VMSTAT_PID" "$PS_PID" "${SAFARI_LOG_PID:-}" 2> /dev/null || true
     mkdir -p logs/crash
     find "$HOME/Library/Logs/DiagnosticReports" -newer logs/.start-marker -type f -exec cp {} logs/crash/ \; 2> /dev/null || true
     find "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Logs" -newer logs/.start-marker -type f -exec cp {} logs/crash/ \; 2> /dev/null || true
-    gzip -f logs/top-cpu.log logs/top-mem.log logs/vm_stat.log 2> /dev/null || true
+    gzip -f logs/top-cpu.log logs/top-mem.log logs/vm_stat.log logs/ps.log logs/safari.log 2> /dev/null || true
     xcrun simctl shutdown "$UDID" 2> /dev/null || true
 }
 trap cleanup EXIT
@@ -38,17 +43,20 @@ for _ in $(seq 1 60); do
     curl -sf http://127.0.0.1:4723/status > /dev/null && break
     sleep 1
 done
-if [ "${SETTLE:-none}" = "load" ]; then
-    # Wait until the CPU is idle more than 40 % in 15 samples of 2 s in a row (30 s), at most 10 minutes
-    settle_start=$(date +%s)
-    calm=0
-    while [ $(( $(date +%s) - settle_start )) -lt 600 ]; do
-        idle=$(top -l 2 -s 2 -n 0 | grep 'CPU usage' | tail -1 | sed -E 's/.* ([0-9.]+)% idle.*/\1/')
-        if awk -v i="$idle" 'BEGIN { exit !(i > 40) }'; then calm=$((calm + 1)); else calm=0; fi
-        [ "$calm" -ge 15 ] && break
-    done
-    echo "$(date -u +%FT%TZ) settle done after $(( $(date +%s) - settle_start )) s (calm samples: $calm)" | tee -a logs/phases.log
-fi
-echo "$(date -u +%FT%TZ) tests start (SKIP_LOG_CAPTURE=${SKIP_LOG_CAPTURE:-false})" | tee -a logs/phases.log
-pnpm exec wdio tests/configs/wdio.local.ios.sims.web.conf.ts --spec tests/specs/diag.ios-nav.spec.ts
-echo "$(date -u +%FT%TZ) tests end" | tee -a logs/phases.log
+# A small filtered log: only Safari and WebKit, at the default level (no info messages). At each session start the
+# syslog capture of the XCUITest driver stops every `log stream` in the simulator, so start it again when it ends.
+( while true; do
+    echo "$(date -u +%FT%TZ) safari log stream (re)started"
+    xcrun simctl spawn "$UDID" log stream --style compact --level default \
+        --predicate 'process == "MobileSafari" OR process BEGINSWITH "com.apple.WebKit"' 2>&1 || true
+    sleep 1
+done ) > logs/safari.log 2>&1 &
+SAFARI_LOG_PID=$!
+# Short sessions: each wdio run is a new Appium session, so Safari starts again
+for session in $(seq 1 "${SESSIONS:-6}"); do
+    echo "$(date -u +%FT%TZ) session $session start (WARMUP_MS=${WARMUP_MS:-0})" | tee -a logs/phases.log
+    ps -axo pid,ppid,%cpu,rss,command > "logs/ps-full-session-$session.txt"
+    DIAG_SESSION=$session pnpm exec wdio tests/configs/wdio.local.ios.sims.web.conf.ts --spec tests/specs/diag.ios-nav.spec.ts \
+        || echo "session $session: wdio failed"
+    echo "$(date -u +%FT%TZ) session $session end" | tee -a logs/phases.log
+done
