@@ -9,6 +9,7 @@ import { join } from 'node:path'
 const rounds = Number(process.env.NAV_ROUNDS ?? '30')
 const job = process.env.DIAG_JOB ?? 'local'
 const settle = process.env.SETTLE ?? 'none'
+const skipLogCapture = process.env.SKIP_LOG_CAPTURE ?? 'false'
 const logDir = join(process.cwd(), 'logs')
 const health = 'http://127.0.0.1:8100/health'
 const target = 'http://guinea-pig.webdriver.io/image-compare.html'
@@ -68,7 +69,7 @@ describe('diag: iOS navigation stall on an overloaded runner', () => {
 
     for (let round = 1; round <= rounds; round++) {
         it(`round ${round}`, async () => {
-            const base = { job, settle, round }
+            const base = { job, settle, skipLogCapture, round }
             const record: Record<string, unknown> = { ...base, startAt: now() }
             await browser.url(health)
             await loadBlobPage()

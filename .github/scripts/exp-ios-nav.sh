@@ -49,6 +49,6 @@ if [ "${SETTLE:-none}" = "load" ]; then
     done
     echo "$(date -u +%FT%TZ) settle done after $(( $(date +%s) - settle_start )) s (calm samples: $calm)" | tee -a logs/phases.log
 fi
-echo "$(date -u +%FT%TZ) tests start" | tee -a logs/phases.log
+echo "$(date -u +%FT%TZ) tests start (SKIP_LOG_CAPTURE=${SKIP_LOG_CAPTURE:-false})" | tee -a logs/phases.log
 pnpm exec wdio tests/configs/wdio.local.ios.sims.web.conf.ts --spec tests/specs/diag.ios-nav.spec.ts
 echo "$(date -u +%FT%TZ) tests end" | tee -a logs/phases.log

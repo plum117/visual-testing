@@ -54,6 +54,8 @@ function iOSCaps(
             // Appium reuses the WebDriverAgent of the previous session, which can have stopped: start a new one
             'appium:useNewWDA': true,
         } : {}),
+        // Experiment only: turn off the syslog capture of the XCUITest driver (a `log stream` of the whole simulator)
+        ...(process.env.SKIP_LOG_CAPTURE === 'true' ? { 'appium:skipLogCapture': true } : {}),
         'wdio-ics:options': {
             logName: `${deviceName
                 .split(' ')
