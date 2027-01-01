@@ -1,0 +1,53 @@
+name: exp ios nav stall
+
+# Experiment only (fork branch exp/ios-nav-stall), not for main
+on:
+  push:
+    branches: [exp/ios-nav-stall]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nav:
+    name: nav stall ${{ matrix.job }}
+    runs-on: macos-26
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [1, 2, 3, 4, 5]
+    env:
+      SIMULATOR_DEVICE_TYPE: iPhone 17 Pro
+      DIAG_JOB: ${{ matrix.job }}
+      NAV_ROUNDS: "15"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+          check-latest: true
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: |
+          npm install --global appium@3.8.0
+          appium driver install xcuitest@12.18.2
+      - run: bash .github/scripts/exp-ios-nav.sh
+      - name: Summary
+        if: always()
+        run: |
+          if [ -f logs/diag-nav.jsonl ]; then
+            cat logs/diag-nav.jsonl
+            jq -s -r 'group_by(.mode)[] | "\(.[0].mode): rounds=\(length) stalls=\(map(select(.inTime|not))|length) late=\(map(select(.lateFound==true))|length) navMs(min/max)=\(map(.navMs)|min)/\(map(.navMs)|max)"' logs/diag-nav.jsonl
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: nav-logs-${{ matrix.job }}
+          include-hidden-files: true
+          path: logs/
