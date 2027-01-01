@@ -11,17 +11,22 @@ permissions:
 
 jobs:
   nav:
-    name: nav stall ${{ matrix.job }}
+    name: nav stall ${{ matrix.job }} settle=${{ matrix.settle }}
     runs-on: macos-26
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        job: [1, 2, 3]
+        include:
+          - { job: 1, settle: none }
+          - { job: 2, settle: load }
+          - { job: 3, settle: none }
+          - { job: 4, settle: load }
     env:
       SIMULATOR_DEVICE_TYPE: iPhone 17 Pro
       DIAG_JOB: ${{ matrix.job }}
-      NAV_ROUNDS: "30"
+      SETTLE: ${{ matrix.settle }}
+      NAV_ROUNDS: "40"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,7 +48,8 @@ jobs:
         run: |
           if [ -f logs/diag-nav.jsonl ]; then
             cat logs/diag-nav.jsonl
-            jq -s -r 'map(select(.event == null)) | group_by(.variant)[] | "\(.[0].variant): rounds=\(length) back-stalls=\(map(select(.back.stall))|length) target-stalls=\(map(select(.target.stall))|length)"' logs/diag-nav.jsonl
+            jq -s -r 'map(select(.event == null)) | "settle=\(.[0].settle) rounds=\(length) back-stalls=\(map(select(.back.stall))|length) target-stalls=\(map(select(.target.stall))|length) late>9s=\(map(select((.target.committedAfterMs // 0) > 9000 or (.back.committedAfterMs // 0) > 9000))|length)"' logs/diag-nav.jsonl
+            cat logs/phases.log
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
