@@ -21,7 +21,8 @@ RUNTIME=$(xcrun simctl list runtimes --json | jq -r '[.runtimes[] | select(.plat
 IOS_PLATFORM_VERSION=$(xcrun simctl list runtimes --json | jq -r --arg id "$RUNTIME" '.runtimes[] | select(.identifier == $id) | .version')
 IOS_DEVICE_NAME="CI ${SIMULATOR_DEVICE_TYPE}"
 UDID=$(xcrun simctl create "$IOS_DEVICE_NAME" "$SIMULATOR_DEVICE_TYPE" "$RUNTIME")
-export IOS_DEVICE_NAME IOS_PLATFORM_VERSION
+export IOS_DEVICE_NAME IOS_PLATFORM_VERSION UDID
+RUN_START=$(date '+%Y-%m-%d %H:%M:%S')
 echo "$(date -u +%FT%TZ) simulator created: $IOS_DEVICE_NAME, iOS $IOS_PLATFORM_VERSION ($UDID)" | tee -a logs/phases.log
 xcrun simctl bootstatus "$UDID" -b > /dev/null
 echo "$(date -u +%FT%TZ) simulator booted" | tee -a logs/phases.log
@@ -35,6 +36,23 @@ cleanup() {
     mkdir -p logs/crash
     find "$HOME/Library/Logs/DiagnosticReports" -newer logs/.start-marker -type f -exec cp {} logs/crash/ \; 2> /dev/null || true
     find "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Logs" -newer logs/.start-marker -type f -exec cp {} logs/crash/ \; 2> /dev/null || true
+    # The stored simulator log: WebKit process launch, process swap and suspension for the whole run, then the full
+    # log from 30 s before to 60 s after each probe
+    xcrun simctl spawn "$UDID" log show --start "$RUN_START" --style compact --info \
+        --predicate 'subsystem == "com.apple.WebKit" AND category IN {"Process", "ProcessSwapping", "ProcessSuspension", "Inspector", "Loading"}' \
+        > logs/sim-webkit-process.log 2>&1 || true
+    xcrun simctl spawn "$UDID" log show --start "$RUN_START" --style compact --info \
+        --predicate 'process == "runningboardd" OR process == "webinspectord" OR process == "extensionkitservice"' \
+        > logs/sim-runningboard-webinspector.log 2>&1 || true
+    if [ -f logs/probes.txt ]; then
+        while read -r probe day time; do
+            from=$(date -j -v-30S -f '%Y-%m-%d %H:%M:%S' "$day $time" '+%Y-%m-%d %H:%M:%S')
+            to=$(date -j -v+60S -f '%Y-%m-%d %H:%M:%S' "$day $time" '+%Y-%m-%d %H:%M:%S')
+            xcrun simctl spawn "$UDID" log show --start "$from" --end "$to" --style compact --info \
+                > "logs/probes/$probe/sim-full.log" 2>&1 || true
+        done < logs/probes.txt
+    fi
+    find logs -name '*.log' -size +1M -exec gzip -f {} \; 2> /dev/null || true
     gzip -f logs/top-cpu.log logs/top-mem.log logs/vm_stat.log logs/ps.log 2> /dev/null || true
     xcrun simctl shutdown "$UDID" 2> /dev/null || true
 }

@@ -56,6 +56,8 @@ function iOSCaps(
         } : {}),
         // Experiment only: turn off the syslog capture of the XCUITest driver (a `log stream` of the whole simulator)
         ...(process.env.SKIP_LOG_CAPTURE === 'true' ? { 'appium:skipLogCapture': true } : {}),
+        // Experiment only: log every Web Inspector message in the Appium log
+        ...(process.env.LOG_ALL_WEB_INSPECTOR === 'true' ? { 'appium:safariLogAllCommunication': true } : {}),
         'wdio-ics:options': {
             logName: `${deviceName
                 .split(' ')

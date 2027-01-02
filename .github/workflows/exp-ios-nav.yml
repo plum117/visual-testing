@@ -11,27 +11,20 @@ permissions:
 
 jobs:
   nav:
-    name: nav stall ${{ matrix.job }} warmup=${{ matrix.warmup }}
+    name: nav stall ${{ matrix.job }}
     runs-on: macos-26
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { job: 1, warmup: "0" }
-          - { job: 2, warmup: "60000" }
-          - { job: 3, warmup: "0" }
-          - { job: 4, warmup: "60000" }
-          - { job: 5, warmup: "0" }
-          - { job: 6, warmup: "60000" }
-          - { job: 7, warmup: "0" }
-          - { job: 8, warmup: "60000" }
+        job: [1, 2, 3, 4, 5, 6]
     env:
       SIMULATOR_DEVICE_TYPE: iPhone 17 Pro
       DIAG_JOB: ${{ matrix.job }}
-      WARMUP_MS: ${{ matrix.warmup }}
+      WARMUP_MS: "0"
+      LOG_ALL_WEB_INSPECTOR: "true"
       SESSIONS: "6"
-      NAV_ROUNDS: "6"
+      NAV_ROUNDS: "8"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,6 +48,7 @@ jobs:
             cat logs/diag-nav.jsonl
             jq -s -r 'map(select(.event == null)) | "warmup=\(.[0].warmupMs) rounds=\(length) stalls=\(map(select(.back.stall or .target.stall))|length) late>9s=\(map(select((.target.committedAfterMs // 0) > 9000 or (.back.committedAfterMs // 0) > 9000))|length)", (group_by(.round)[] | "  round \(.[0].round): n=\(length) late>9s=\(map(select((.target.committedAfterMs // 0) > 9000 or (.back.committedAfterMs // 0) > 9000))|length)")' logs/diag-nav.jsonl
             cat logs/phases.log
+            cat logs/probes.txt 2> /dev/null || true
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

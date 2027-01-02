@@ -3,6 +3,7 @@
 // mobile.web.spec.ts, and records when a navigation does not commit. Each check is timed against the wall clock:
 // during a freeze a WebDriver command itself can block.
 import { browser, $ } from '@wdio/globals'
+import { spawn } from 'node:child_process'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -50,8 +51,15 @@ async function waitForCommit(step: string, base: Record<string, unknown>, isComm
         }
         return false
     }
-    if (await poll(15000)) {
+    if (await poll(5000)) {
         return { committedAfterMs: Date.now() - start, slowestCheckMs }
+    }
+    // Not committed after 5 s: record the processes and their stacks now, while the page is still held
+    const probe = `probe-${job}-s${base.session}-r${base.round}-${step}`
+    write({ ...base, step, event: 'probe', probe, at: new Date().toISOString() })
+    spawn('bash', [join(process.cwd(), '.github/scripts/exp-ios-capture.sh'), probe], { detached: true, stdio: 'ignore' }).unref()
+    if (await poll(15000)) {
+        return { committedAfterMs: Date.now() - start, slowestCheckMs, probe }
     }
     const name = `stall-${job}-s${base.session}-r${base.round}-${step}`
     const stall: Record<string, unknown> = { ...base, step, event: 'stall', at: new Date().toISOString() }
